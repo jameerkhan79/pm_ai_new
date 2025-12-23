@@ -1,0 +1,66 @@
+// SQLite database schema for the project manager SaaS.
+// Using Prisma to keep the models understandable for a junior dev.
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL") // e.g. "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique
+  name      String?
+  projects  Project[]
+  notes     MeetingNote[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Project {
+  id          Int           @id @default(autoincrement())
+  name        String
+  description String?
+  userId      Int
+  user        User          @relation(fields: [userId], references: [id])
+  meetingNotes MeetingNote[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model MeetingNote {
+  id             Int             @id @default(autoincrement())
+  projectId      Int
+  project        Project         @relation(fields: [projectId], references: [id])
+  promptId       Int?
+  prompt         Prompt?         @relation(fields: [promptId], references: [id])
+  noteText       String
+  extractedItems ExtractedItem[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model ExtractedItem {
+  id            Int         @id @default(autoincrement())
+  meetingNoteId Int
+  meetingNote   MeetingNote @relation(fields: [meetingNoteId], references: [id])
+  type          String      // e.g. Action, Risk, Decision
+  title         String
+  description   String
+  owner         String?
+  dueDate       DateTime?
+  createdAt     DateTime    @default(now())
+}
+
+model Prompt {
+  id                Int           @id @default(autoincrement())
+  systemPrompt      String
+  userPromptTemplate String?
+  meetingNotes      MeetingNote[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
