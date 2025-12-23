@@ -210,14 +210,24 @@ export async function POST(req: Request) {
        ON CONFLICT(email) DO UPDATE SET name=excluded.name
        RETURNING id;`
     );
-    const nowUserId = userStmt.get({ email: "demo@local", name: "Demo User" }).id;
+    // better-sqlite3 types the return of get() as unknown by default, so we
+    // assert the shape here. In this statement we always return a single row
+    // with an 'id' field.
+    const userRow = userStmt.get({
+      email: "demo@local",
+      name: "Demo User",
+    }) as { id: number };
+    const nowUserId = userRow.id;
 
     // Projects table has no unique constraint on name; do a manual lookup-or-insert.
     const existingProject = db
       .prepare(
         `SELECT id FROM projects WHERE name = @name AND user_id = @userId LIMIT 1;`
       )
-      .get({ name: safeResult.projectName || projectName, userId: nowUserId });
+      .get({
+        name: safeResult.projectName || projectName,
+        userId: nowUserId,
+      }) as { id: number } | undefined;
 
     let projectId: number;
     if (existingProject?.id) {
@@ -227,7 +237,7 @@ export async function POST(req: Request) {
         `UPDATE projects SET description = @desc, updated_at = CURRENT_TIMESTAMP WHERE id = @id;`
       ).run({ desc: "Created via API", id: projectId });
     } else {
-      projectId = db
+      const projectRow = db
         .prepare(
           `INSERT INTO projects (name, description, user_id)
            VALUES (@name, @desc, @userId)
@@ -237,20 +247,21 @@ export async function POST(req: Request) {
           name: safeResult.projectName || projectName,
           desc: "Created via API",
           userId: nowUserId,
-        }).id;
+        }) as { id: number };
+      projectId = projectRow.id;
     }
 
-    const meetingNoteId =
-      db
-        .prepare(
-          `INSERT INTO meeting_notes (project_id, note_text)
-           VALUES (@projectId, @noteText)
-           RETURNING id;`
-        )
-        .get({
-          projectId,
-          noteText: meetingNotes,
-        }).id;
+    const meetingNoteRow = db
+      .prepare(
+        `INSERT INTO meeting_notes (project_id, note_text)
+         VALUES (@projectId, @noteText)
+         RETURNING id;`
+      )
+      .get({
+        projectId,
+        noteText: meetingNotes,
+      }) as { id: number };
+    const meetingNoteId = meetingNoteRow.id;
 
     const insertItemStmt = db.prepare(
       `INSERT INTO extracted_items
@@ -325,9 +336,10 @@ export async function POST(req: Request) {
             if (parsedWeekly.currentRisks.length > 0 && typeof parsedWeekly.currentRisks[0] === 'object') {
               // New format: array of RiskDetail objects
               risks = parsedWeekly.currentRisks as RiskDetail[];
-            } else if (typeof parsedWeekly.currentRisks[0] === 'string') {
+            } else if (typeof parsedWeekly.currentRisks[0] === "string") {
               // Old format: array of strings - convert to RiskDetail format
-              risks = (parsedWeekly.currentRisks as string[]).map(risk => ({
+              const legacyRisks = parsedWeekly.currentRisks as unknown as string[];
+              risks = legacyRisks.map((risk) => ({
                 description: risk,
                 evidence: "Information not available",
                 suggestedMitigation: "Information not available"

@@ -48,15 +48,17 @@ export async function POST(req: Request) {
     let report: WeeklyReportData;
     if (Array.isArray(weeklyReport.currentRisks) && weeklyReport.currentRisks.length > 0) {
       // Check if it's old format (strings) or new format (objects)
-      if (typeof weeklyReport.currentRisks[0] === 'string') {
-        // Convert old format to new format
+      if (typeof weeklyReport.currentRisks[0] === "string") {
+        // Convert old format (string[]) to new format (RiskDetail[]).
+        // We go through 'unknown' first to satisfy TypeScript's type checker.
+        const legacyRisks = weeklyReport.currentRisks as unknown as string[];
         report = {
           ...weeklyReport,
-          currentRisks: (weeklyReport.currentRisks as string[]).map(risk => ({
+          currentRisks: legacyRisks.map((risk) => ({
             description: risk,
             evidence: "Information not available",
-            suggestedMitigation: "Information not available"
-          }))
+            suggestedMitigation: "Information not available",
+          })),
         } as WeeklyReportData;
       } else {
         report = weeklyReport as WeeklyReportData;
@@ -281,8 +283,13 @@ export async function POST(req: Request) {
     // Generate the Word document as a buffer
     const buffer = await Packer.toBuffer(doc);
 
-    // Return the document as a blob with appropriate headers
-    return new NextResponse(buffer, {
+    // Next.js Response/NextResponse expects a BodyInit type. In Node, Buffer is
+    // not part of that union in TypeScript, so we convert it to a Uint8Array,
+    // which is accepted at runtime and keeps the binary data intact.
+    const body = new Uint8Array(buffer);
+
+    // Return the document as a binary response with appropriate headers
+    return new NextResponse(body, {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
